@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 
 pub type Vertex = [f32; 6];
 pub type Model = std::sync::Arc<[Vertex]>;
-pub type Instance = [f32; 24];
+pub type Instance = [f32; 28];
 #[derive(Default)]
 pub struct Batch {
     pub sets: [Vec<Instance>; 8],
@@ -109,7 +109,7 @@ pub fn shape(k: &str) -> usize {
 
 impl Batch {
     pub fn add(&mut self, k: usize, m: Mat4, c: [f32; 3], mode: f32) {
-        let mut a = [0.; 24];
+        let mut a = [0.; 28];
         a[..16].copy_from_slice(&m.to_cols_array());
         a[16..19].copy_from_slice(&c);
         a[19] = mode;
@@ -132,7 +132,10 @@ impl Batch {
         self.textures.clear();
         // Keep layer numbers independent of the current camera frustum.
         for (_, node) in s.iter() {
-            if let Some(map) = &node.texture {
+            for map in [&node.texture, &node.normal, &node.roughness_map]
+                .into_iter()
+                .flatten()
+            {
                 if !self.textures.iter().any(|v| std::sync::Arc::ptr_eq(v, map)) {
                     self.textures.push(map.clone())
                 }
@@ -222,21 +225,27 @@ impl Batch {
             let a = self.sets[k].last_mut().unwrap();
             a[20] = node.roughness;
             a[21] = node.metallic;
-            if let Some(t) = &node.texture {
-                let slot = self
-                    .textures
-                    .iter()
-                    .position(|v| std::sync::Arc::ptr_eq(v, t))
-                    .unwrap_or_else(|| {
-                        self.textures.push(t.clone());
-                        self.textures.len() - 1
-                    });
-                a[22] = (slot + 1) as f32;
+            let slot = |maps: &Vec<std::sync::Arc<[u8]>>, map: &std::sync::Arc<[u8]>| {
+                maps.iter()
+                    .position(|v| std::sync::Arc::ptr_eq(v, map))
+                    .map(|i| (i + 1) as f32)
+                    .unwrap_or(0.)
+            };
+            if node.texture.is_some() || node.normal.is_some() || node.roughness_map.is_some() {
                 a[23] = if kind == "Terrain" {
                     -node.tiling
                 } else {
                     node.tiling
                 };
+            }
+            if let Some(t) = &node.texture {
+                a[22] = slot(&self.textures, t);
+            }
+            if let Some(t) = &node.normal {
+                a[24] = slot(&self.textures, t);
+            }
+            if let Some(t) = &node.roughness_map {
+                a[25] = slot(&self.textures, t);
             }
             if let Some(mesh) = node
                 .mesh

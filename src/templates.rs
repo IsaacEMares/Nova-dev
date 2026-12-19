@@ -52,6 +52,74 @@ pub fn surface(style: usize) -> Arc<[u8]> {
     }
     pixels.into()
 }
+fn height(style: usize, x: u32, y: u32) -> f32 {
+    match style {
+        0 => {
+            let x = (x + (y / 32 % 2) * 16) % 32;
+            let y = y % 32;
+            if x < 2 || y < 2 {
+                0.15
+            } else {
+                0.82
+            }
+        }
+        1 => {
+            let grain = ((y as f32) * 0.18 + (x as f32) * 0.03).sin() * 0.5 + 0.5;
+            if y % 32 < 2 || ((x + (y / 32) * 41) % 128) < 2 {
+                0.2
+            } else {
+                0.55 + grain * 0.3
+            }
+        }
+        2 => {
+            let w = (x + (y / 32 % 2) * 32) % 64;
+            if y % 32 < 3 || w < 3 {
+                0.12
+            } else {
+                0.88
+            }
+        }
+        _ => {
+            if (x / 32 + y / 32) % 2 == 0 {
+                0.7
+            } else {
+                0.35
+            }
+        }
+    }
+}
+pub fn normal_map(style: usize) -> Arc<[u8]> {
+    let mut pixels = Vec::with_capacity(256 * 256 * 4);
+    for y in 0..256u32 {
+        for x in 0..256u32 {
+            let l = height(style, x.wrapping_sub(1) % 256, y);
+            let r = height(style, (x + 1) % 256, y);
+            let d = height(style, x, y.wrapping_sub(1) % 256);
+            let u = height(style, x, (y + 1) % 256);
+            let nx = (l - r) * 2.4;
+            let ny = (d - u) * 2.4;
+            let nz = 1.0;
+            let len = (nx * nx + ny * ny + nz * nz).sqrt();
+            pixels.push(((nx / len * 0.5 + 0.5) * 255.).round() as u8);
+            pixels.push(((ny / len * 0.5 + 0.5) * 255.).round() as u8);
+            pixels.push(((nz / len * 0.5 + 0.5) * 255.).round() as u8);
+            pixels.push(255);
+        }
+    }
+    pixels.into()
+}
+pub fn roughness_map(style: usize) -> Arc<[u8]> {
+    let mut pixels = Vec::with_capacity(256 * 256 * 4);
+    for y in 0..256u32 {
+        for x in 0..256u32 {
+            let h = height(style, x, y);
+            let rough = (0.28 + (1.0 - h) * 0.7).clamp(0.1, 1.0);
+            let v = (rough * 255.).round() as u8;
+            pixels.extend_from_slice(&[v, v, v, 255]);
+        }
+    }
+    pixels.into()
+}
 fn object(s: &mut Scene, parent: Id, name: &str, k: &str, p: V, size: V, col: u32) -> Id {
     let id = s.insert(parent, name).unwrap();
     let n = s.get_mut(id).unwrap();
@@ -363,6 +431,80 @@ pub fn relay(physics: bool) -> Scene {
     }
     s
 }
+pub fn materials() -> Scene {
+    let mut s = Scene::default();
+    let root = object(&mut s, 0, "Material lab", "Group", [0.; 3], [1.; 3], 0xfff1cc);
+    let env = s.insert(0, "Environment").unwrap();
+    {
+        let n = s.get_mut(env).unwrap();
+        n.kind = "Environment".into();
+        n.rotation = [48., -35., 0.];
+        n.color = [1., 0.93, 0.82];
+        n.scale = [1.15, 0.85, 70.];
+        n.solid = false;
+    }
+    let ground = object(
+        &mut s,
+        root,
+        "Ground",
+        "Cube",
+        [0., -0.2, 0.],
+        [18., 0.4, 8.],
+        0x8a9098,
+    );
+    s.get_mut(ground).unwrap().solid = true;
+    s.get_mut(ground).unwrap().roughness = 0.9;
+    let albedo = surface(2);
+    let normals = normal_map(2);
+    let rough = roughness_map(2);
+    let samples = [
+        ("Clay", false, false, false, 0.78, 0.),
+        ("Painted brick", true, false, false, 0.62, 0.),
+        ("Normal map", true, true, false, 0.62, 0.),
+        ("Roughness map", true, false, true, 1.0, 0.),
+        ("Full material", true, true, true, 1.0, 0.),
+        ("Mapped metal", true, true, true, 1.0, 0.85),
+    ];
+    for (i, (name, paint, nmap, rmap, roughness, metal)) in samples.into_iter().enumerate() {
+        let x = -7.0 + i as f32 * 2.8;
+        let id = object(&mut s, root, name, "Sphere", [x, 1.45, 0.], [2.4; 3], 0xffffff);
+        let n = s.get_mut(id).unwrap();
+        n.roughness = roughness;
+        n.metallic = metal;
+        n.tiling = 2.;
+        n.solid = true;
+        if paint {
+            n.texture = Some(albedo.clone());
+        } else {
+            n.color = [0.78, 0.42, 0.32];
+        }
+        if nmap {
+            n.normal = Some(normals.clone());
+        }
+        if rmap {
+            n.roughness_map = Some(rough.clone());
+        }
+        object(
+            &mut s,
+            root,
+            &format!("{name} stand"),
+            "Cylinder",
+            [x, 0.18, 0.],
+            [1.35, 0.36, 1.35],
+            0x3d4654,
+        );
+    }
+    object(
+        &mut s,
+        0,
+        "Player start",
+        "Spawn",
+        [0., 0.02, 3.4],
+        [1.4, 0.04, 1.4],
+        0x4de0c4,
+    );
+    s
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,5 +525,37 @@ mod tests {
         let s = relay(true);
         assert_eq!(s.iter().filter(|(_, n)| n.kind == "RigidBody").count(), 18);
         assert!(s.bake().is_ok());
+    }
+    #[test]
+    fn material_lab_shares_maps_and_round_trips() {
+        let s = materials();
+        let text = s.try_encode().unwrap();
+        assert!(text.starts_with("scene-v6 "));
+        let loaded = Scene::decode(&text).unwrap();
+        assert_eq!(loaded, s);
+        let full = loaded
+            .iter()
+            .find(|(_, n)| n.name == "Full material")
+            .unwrap()
+            .1;
+        let metal = loaded
+            .iter()
+            .find(|(_, n)| n.name == "Mapped metal")
+            .unwrap()
+            .1;
+        assert!(Arc::ptr_eq(
+            full.texture.as_ref().unwrap(),
+            metal.texture.as_ref().unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            full.normal.as_ref().unwrap(),
+            metal.normal.as_ref().unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            full.roughness_map.as_ref().unwrap(),
+            metal.roughness_map.as_ref().unwrap()
+        ));
+        let clay = loaded.iter().find(|(_, n)| n.name == "Clay").unwrap().1;
+        assert!(clay.texture.is_none() && clay.normal.is_none() && clay.roughness_map.is_none());
     }
 }

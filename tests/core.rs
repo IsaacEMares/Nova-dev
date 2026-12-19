@@ -256,6 +256,48 @@ fn embedded_mesh_round_trip_and_shared_instances() {
 }
 
 #[test]
+fn legacy_texture_scenes_keep_v5_and_gain_empty_maps() {
+    let mut scene = demo();
+    let n = scene.get_mut(3).unwrap();
+    n.texture = Some(vec![180; 256 * 256 * 4].into());
+    n.tiling = 2.;
+    let saved = scene.try_encode().unwrap();
+    assert!(saved.starts_with("scene-v5 "));
+    let loaded = Scene::decode(&saved).unwrap();
+    let node = loaded.get(3).unwrap();
+    assert!(node.normal.is_none() && node.roughness_map.is_none());
+    assert_eq!(node.texture.as_ref().unwrap().as_ref(), &[180; 256 * 256 * 4]);
+}
+
+#[test]
+fn normal_and_roughness_maps_round_trip_and_share() {
+    let mut scene = demo();
+    let map = std::sync::Arc::<[u8]>::from(vec![90; 256 * 256 * 4]);
+    {
+        let n = scene.get_mut(3).unwrap();
+        n.texture = Some(map.clone());
+        n.normal = Some(map.clone());
+        n.roughness_map = Some(map.clone());
+        n.tiling = 1.5;
+    }
+    let copy = scene.duplicate_subtree(3).unwrap();
+    let saved = scene.try_encode().unwrap();
+    assert!(saved.starts_with("scene-v6 "));
+    let loaded = Scene::decode(&saved).unwrap();
+    assert_eq!(loaded, scene);
+    let a = loaded.get(3).unwrap();
+    let b = loaded.get(copy).unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        a.normal.as_ref().unwrap(),
+        b.normal.as_ref().unwrap()
+    ));
+    assert!(std::sync::Arc::ptr_eq(
+        a.roughness_map.as_ref().unwrap(),
+        b.roughness_map.as_ref().unwrap()
+    ));
+}
+
+#[test]
 fn mesh_validation_on_save_and_on_import() {
     let mut scene = demo();
     let mut malformed = vec![vec![], vec![TRIANGLE[0]; 2], vec![TRIANGLE[0]; 4]];

@@ -208,9 +208,9 @@ impl Renderer {
                     attributes: &vertex_attr_array![0=>Float32x3,1=>Float32x3],
                 },
                 VertexBufferLayout {
-                    array_stride: 96,
+                    array_stride: 112,
                     step_mode: VertexStepMode::Instance,
-                    attributes: &vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4,7=>Float32x4],
+                    attributes: &vertex_attr_array![2=>Float32x4,3=>Float32x4,4=>Float32x4,5=>Float32x4,6=>Float32x4,7=>Float32x4,8=>Float32x4],
                 },
             ];
             d.create_render_pipeline(&RenderPipelineDescriptor {

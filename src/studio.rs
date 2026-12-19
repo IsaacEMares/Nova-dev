@@ -111,6 +111,13 @@ fn main() {
                 script::STARTER.to_string(),
                 true,
             )
+        } else if args.iter().any(|a| a == "--materials") {
+            (
+                "Material lab".to_owned(),
+                templates::materials(),
+                String::new(),
+                false,
+            )
         } else {
             (
                 "Beacon Harbor".to_owned(),
@@ -228,6 +235,7 @@ enum Dialog {
     NewProject,
     History,
     Keys,
+    Materials,
     Close,
 }
 struct App {

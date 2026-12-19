@@ -65,6 +65,53 @@ fn write_mesh(out: &mut String, mesh: &[[f32; 6]]) {
     }
 }
 
+fn write_map(out: &mut String, owners: &mut HashMap<*const u8, Id>, id: Id, map: &Option<Arc<[u8]>>) {
+    match map {
+        None => out.push('-'),
+        Some(bytes) => {
+            if let Some(owner) = owners.get(&bytes.as_ptr()) {
+                write!(out, "@{owner}").unwrap();
+            } else {
+                owners.insert(bytes.as_ptr(), id);
+                const HEX: &[u8] = b"0123456789abcdef";
+                for &b in bytes.iter() {
+                    out.push(HEX[(b >> 4) as usize] as char);
+                    out.push(HEX[(b & 15) as usize] as char);
+                }
+            }
+        }
+    }
+}
+
+fn read_map_bytes(data: &str) -> Result<Arc<[u8]>> {
+    if data.len() != 256 * 256 * 8 || !data.is_ascii() {
+        return Err("Invalid texture size".into());
+    }
+    let bytes = (0..data.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&data[i..i + 2], 16).map_err(|_| "Bad texture byte".to_string()))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(bytes.into())
+}
+
+fn read_shared_map(
+    scene: &Scene,
+    data: &str,
+    pick: impl Fn(&Node) -> &Option<Arc<[u8]>>,
+    missing: &str,
+) -> Result<Option<Arc<[u8]>>> {
+    if data == "-" {
+        return Ok(None);
+    }
+    Ok(Some(if let Some(owner) = data.strip_prefix('@') {
+        pick(scene.get(owner.parse().map_err(|_| "Bad texture ID")?)?)
+            .clone()
+            .ok_or(missing)?
+    } else {
+        read_map_bytes(data)?
+    }))
+}
+
 fn read_mesh(hex: &str) -> Result<Arc<[[f32; 6]]>> {
     // Check the size before allocation. Work on bytes to reject malformed
     // non-ASCII text without indexing through a Unicode character.
@@ -112,6 +159,10 @@ pub struct Node {
     pub mesh: Option<Arc<[[f32; 6]]>>,
     /// Shared 256-square RGBA albedo used for object-local box mapping.
     pub texture: Option<Arc<[u8]>>,
+    /// Optional tangent-space normal map. Absent maps keep the geometric normal.
+    pub normal: Option<Arc<[u8]>>,
+    /// Optional roughness map. The red channel scales the roughness slider.
+    pub roughness_map: Option<Arc<[u8]>>,
     pub tiling: f32,
 }
 
@@ -131,6 +182,8 @@ impl Default for Node {
             solid: false,
             mesh: None,
             texture: None,
+            normal: None,
+            roughness_map: None,
             tiling: 1.0,
         }
     }
@@ -163,10 +216,9 @@ impl Node {
                 return Err("Non-finite transform or velocity".into());
             }
         }
-        if self
-            .texture
-            .as_ref()
-            .is_some_and(|t| t.len() != 256 * 256 * 4)
+        if [&self.texture, &self.normal, &self.roughness_map]
+            .into_iter()
+            .any(|map| map.as_ref().is_some_and(|t| t.len() != 256 * 256 * 4))
             || !(0.05..=100.).contains(&self.tiling)
         {
             return Err("Invalid texture data or tiling".into());
@@ -328,7 +380,11 @@ impl Scene {
         let distinct: HashSet<_> = self
             .nodes
             .values()
-            .filter_map(|n| n.texture.as_ref().map(|t| t.as_ptr()))
+            .flat_map(|n| {
+                [&n.texture, &n.normal, &n.roughness_map]
+                    .into_iter()
+                    .filter_map(|map| map.as_ref().map(|t| t.as_ptr()))
+            })
             .collect();
         if distinct.len() > 24 {
             return Err("A scene can use up to 24 distinct texture maps".into());
@@ -408,15 +464,25 @@ impl Scene {
 
     /// v3 stores metallic and roughness after RGB. Only scenes with geometry
     /// need v4. Its extra field is hex vertex data, @id for shared geometry,
-    /// or a dash for nodes with no embedded mesh. Keep the name last.
+    /// or a dash for nodes with no embedded mesh. v6 adds normal and roughness
+    /// maps after the albedo. Keep the name last.
     pub fn encode(&self) -> String {
-        let textured = self
+        let extra_maps = self
             .nodes
             .values()
-            .any(|n| n.texture.is_some() || n.tiling != 1.);
-        let mut texowners = HashMap::new();
+            .any(|n| n.normal.is_some() || n.roughness_map.is_some());
+        let textured = extra_maps
+            || self
+                .nodes
+                .values()
+                .any(|n| n.texture.is_some() || n.tiling != 1.);
+        let mut albedo_owners = HashMap::new();
+        let mut normal_owners = HashMap::new();
+        let mut rough_owners = HashMap::new();
         let meshes = textured || self.nodes.values().any(|n| n.mesh.is_some());
-        let version = if textured {
+        let version = if extra_maps {
+            6
+        } else if textured {
             5
         } else if meshes {
             4
@@ -449,22 +515,14 @@ impl Scene {
             }
             if textured {
                 write!(out, "{} ", n.tiling).unwrap();
-                match &n.texture {
-                    None => out.push('-'),
-                    Some(bytes) => {
-                        if let Some(owner) = texowners.get(&bytes.as_ptr()) {
-                            write!(out, "@{owner}").unwrap()
-                        } else {
-                            texowners.insert(bytes.as_ptr(), id);
-                            const HEX: &[u8] = b"0123456789abcdef";
-                            for &b in bytes.iter() {
-                                out.push(HEX[(b >> 4) as usize] as char);
-                                out.push(HEX[(b & 15) as usize] as char);
-                            }
-                        }
-                    }
-                }
+                write_map(&mut out, &mut albedo_owners, id, &n.texture);
                 out.push(' ');
+                if extra_maps {
+                    write_map(&mut out, &mut normal_owners, id, &n.normal);
+                    out.push(' ');
+                    write_map(&mut out, &mut rough_owners, id, &n.roughness_map);
+                    out.push(' ');
+                }
             }
             writeln!(out, "{} {} {}", u8::from(n.solid), n.kind, n.name).unwrap();
         }
@@ -486,6 +544,7 @@ impl Scene {
             "scene-v3" => 22,
             "scene-v4" => 23,
             "scene-v5" => 25,
+            "scene-v6" => 27,
             _ => return Err("Unsupported scene format".into()),
         };
         let next = num
@@ -530,29 +589,18 @@ impl Scene {
                     n.metallic = parts[17].parse().map_err(|_| "Bad metallic value")?;
                     n.roughness = parts[18].parse().map_err(|_| "Bad roughness value")?;
                 }
-                if fields == 25 {
+                if fields >= 25 {
                     n.tiling = parts[20].parse().map_err(|_| "Bad tiling")?;
-                    let data = parts[21];
-                    if data != "-" {
-                        n.texture = Some(if let Some(owner) = data.strip_prefix('@') {
-                            scene
-                                .get(owner.parse().map_err(|_| "Bad texture ID")?)?
-                                .texture
-                                .clone()
-                                .ok_or("Missing texture")?
-                        } else {
-                            if data.len() != 256 * 256 * 8 || !data.is_ascii() {
-                                return Err("Invalid texture size".into());
-                            }
-                            let bytes = (0..data.len())
-                                .step_by(2)
-                                .map(|i| {
-                                    u8::from_str_radix(&data[i..i + 2], 16)
-                                        .map_err(|_| "Bad texture byte".to_string())
-                                })
-                                .collect::<Result<Vec<_>>>()?;
-                            bytes.into()
-                        });
+                    n.texture = read_shared_map(&scene, parts[21], |n| &n.texture, "Missing texture")?;
+                    if fields == 27 {
+                        n.normal =
+                            read_shared_map(&scene, parts[22], |n| &n.normal, "Missing normal map")?;
+                        n.roughness_map = read_shared_map(
+                            &scene,
+                            parts[23],
+                            |n| &n.roughness_map,
+                            "Missing roughness map",
+                        )?;
                     }
                 }
                 if fields >= 23 && parts[19] != "-" {

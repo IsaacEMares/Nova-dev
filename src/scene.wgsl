@@ -17,12 +17,14 @@ struct Attr {
     @location(2) a:vec4<f32>, @location(3) b:vec4<f32>,
     @location(4) c:vec4<f32>, @location(5) d:vec4<f32>,
     @location(6) tint:vec4<f32>, @location(7) material:vec4<f32>,
+    @location(8) maps:vec4<f32>,
 }
 struct Out {
     @builtin(position) clip:vec4<f32>,
     @location(0) w:vec3<f32>,
     @location(1) n:vec3<f32>,
     @location(2) col:vec4<f32>, @location(3) material:vec4<f32>, @location(4) uv:vec2<f32>,
+    @location(5) maps:vec2<f32>,
 }
 @vertex fn shadow(i:Attr)->@builtin(position) vec4<f32>{
     return f.light*mat4x4<f32>(i.a,i.b,i.c,i.d)*vec4<f32>(i.p,1.0);
@@ -35,7 +37,7 @@ struct Out {
  if axis.y>=axis.x && axis.y>=axis.z {uv=i.p.xz;}
  else if axis.x>=axis.z {uv=i.p.zy;}
  if i.material.w < 0.0 {uv=i.p.xz;}
- return Out(f.vp*pos,pos.xyz,normalize(norm*i.n),i.tint,i.material,(uv*vec2<f32>(1.,-1.)+0.5)*abs(i.material.w));
+ return Out(f.vp*pos,pos.xyz,normalize(norm*i.n),i.tint,i.material,(uv*vec2<f32>(1.,-1.)+0.5)*abs(i.material.w),i.maps.xy);
 }
 fn sky(ray:vec3<f32>)->vec3<f32>{
     let top=vec3<f32>(0.21,0.61,0.91);
@@ -71,15 +73,38 @@ fn hash(p:vec2<f32>)->f32{
     a+=dot(a,a.yzx+33.33);
     return fract((a.x+a.y)*a.z);
 }
+fn mapped_normal(n:vec3<f32>, w:vec3<f32>, uv:vec2<f32>, sampled:vec3<f32>)->vec3<f32>{
+    let map=sampled*2.0-1.0;
+    let dp1=dpdx(w);
+    let dp2=dpdy(w);
+    let duv1=dpdx(uv);
+    let duv2=dpdy(uv);
+    let dp2perp=cross(dp2,n);
+    let dp1perp=cross(n,dp1);
+    var t=dp2perp*duv1.x+dp1perp*duv2.x;
+    var b=dp2perp*duv1.y+dp1perp*duv2.y;
+    let scale=inverseSqrt(max(max(dot(t,t),dot(b,b)),0.0000001));
+    t*=scale;
+    b*=scale;
+    return normalize(t*map.x+b*map.y+n*max(map.z,0.0));
+}
 @fragment fn fs(i:Out)->@location(0) vec4<f32>{
-    let n=normalize(i.n);
+    let uvx=dpdx(i.uv);
+    let uvy=dpdy(i.uv);
+    var n=normalize(i.n);
+    if i.maps.x>0.5 {
+        n=mapped_normal(n,i.w,i.uv,textureSampleGrad(albedo,linear_sampler,i.uv,i32(round(i.maps.x))-1,uvx,uvy).rgb);
+    }
     let v=normalize(f.eye.xyz-i.w);
     let diff=max(dot(n,f.sun.xyz),0.0);
     let sh=visibility(i.w+n*0.018);
     let diffuse=f.sunlight.rgb*f.sunlight.a*diff*sh;
     let ambient=mix(vec3<f32>(0.28,0.31,0.39),vec3<f32>(0.53,0.64,0.78),0.5+n.y*0.5);
     // GGX microfacets, Schlick Fresnel and a hemispherical sky fill.
-    let rough=clamp(i.material.x,0.10,1.0);
+    var rough=clamp(i.material.x,0.10,1.0);
+    if i.maps.y>0.5 {
+        rough=clamp(i.material.x*textureSampleGrad(albedo,linear_sampler,i.uv,i32(round(i.maps.y))-1,uvx,uvy).r,0.10,1.0);
+    }
     let metal=i.material.y;
     let h=normalize(v+f.sun.xyz);
     let nh=max(dot(n,h),0.0);
@@ -90,8 +115,6 @@ fn hash(p:vec2<f32>)->f32{
     let dist=a2/max(3.141592*denom*denom,0.000001);
     let k=(rough+1.0)*(rough+1.0)*0.125;
     let g=1.0/((nv*(1.0-k)+k)*(diff*(1.0-k)+k));
-    let uvx=dpdx(i.uv);
- let uvy=dpdy(i.uv);
  var rgb=i.col.rgb;
  if i.material.z>0.5 {rgb*=textureSampleGrad(albedo,linear_sampler,i.uv,i32(round(i.material.z))-1,uvx,uvy).rgb;}
  let base=rgb*rgb;

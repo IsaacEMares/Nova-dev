@@ -62,29 +62,52 @@ impl App {
         if !paintable(n) {
             return Err("Select a mesh before applying the texture".into());
         }
-        if let Some(used) = self
-            .scene
-            .iter()
-            .filter_map(|(_, n)| n.texture.as_ref())
-            .find(|b| b.as_ref() == bytes.as_ref())
-        {
-            bytes = used.clone()
+        if let Some(used) = self.scene.iter().find_map(|(_, n)| {
+            [&n.texture, &n.normal, &n.roughness_map]
+                .into_iter()
+                .flatten()
+                .find(|b| b.as_ref() == bytes.as_ref())
+                .cloned()
+        }) {
+            bytes = used
         }
-        let mut unique = self
-            .scene
-            .iter()
-            .filter(|(i, _)| *i != id)
-            .filter_map(|(_, n)| n.texture.as_ref().map(|v| v.as_ptr()))
-            .collect::<HashSet<_>>();
+        let mut unique = HashSet::new();
+        for (node_id, n) in self.scene.iter() {
+            let maps = [
+                (workspace::Paint::Color, n.texture.as_ref()),
+                (workspace::Paint::Normal, n.normal.as_ref()),
+                (workspace::Paint::Roughness, n.roughness_map.as_ref()),
+            ];
+            for (channel, map) in maps {
+                if node_id == id && channel == self.ws.paint {
+                    continue;
+                }
+                if let Some(map) = map {
+                    unique.insert(map.as_ptr());
+                }
+            }
+        }
         unique.insert(bytes.as_ptr());
         if unique.len() > 24 {
             return Err("Clear a map first. Each level supports up to 24 different images.".into());
         }
         self.record();
         let n = self.scene.get_mut(id)?;
-        n.texture = Some(bytes);
-        n.color = [1.; 3];
-        self.status = format!("Texture applied to {}", n.name);
+        match self.ws.paint {
+            workspace::Paint::Color => {
+                n.texture = Some(bytes);
+                n.color = [1.; 3];
+                self.status = format!("Texture applied to {}", n.name);
+            }
+            workspace::Paint::Normal => {
+                n.normal = Some(bytes);
+                self.status = format!("Normal map applied to {}", n.name);
+            }
+            workspace::Paint::Roughness => {
+                n.roughness_map = Some(bytes);
+                self.status = format!("Roughness map applied to {}", n.name);
+            }
+        }
         self.select(id);
         Ok(())
     }

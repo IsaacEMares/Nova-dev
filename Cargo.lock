@@ -2129,7 +2129,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "scene_lab"
-version = "0.4.2"
+version = "0.5.0"
 dependencies = [
  "bytemuck",
  "eframe",
@@ -3391,6 +3391,3 @@ checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
 dependencies = [
  "zune-core",
 ]
-
-
-

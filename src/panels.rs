@@ -589,14 +589,41 @@ impl App {
                                     .fixed_decimals(2),
                             );
                         }
-                        if n.texture.is_some() {
+                        if !matches!(n.kind.as_str(), "Group" | "PointLight" | "Water") {
                             ui.horizontal(|ui| {
-                                ui.label("Texture");
-                                if ui.small_button("Clear map").clicked() {
-                                    n.texture = None;
-                                    n.tiling = 1.;
+                                ui.label("Paint");
+                                for (label, paint) in [
+                                    ("Color", workspace::Paint::Color),
+                                    ("Normal", workspace::Paint::Normal),
+                                    ("Rough", workspace::Paint::Roughness),
+                                ] {
+                                    if ui
+                                        .selectable_label(self.ws.paint == paint, label)
+                                        .clicked()
+                                    {
+                                        self.ws.paint = paint;
+                                    }
                                 }
                             });
+                        }
+                        if n.texture.is_some() || n.normal.is_some() || n.roughness_map.is_some() {
+                            ui.horizontal(|ui| {
+                                if n.texture.is_some() && ui.small_button("Clear color").clicked() {
+                                    n.texture = None;
+                                }
+                                if n.normal.is_some() && ui.small_button("Clear normal").clicked() {
+                                    n.normal = None;
+                                }
+                                if n.roughness_map.is_some()
+                                    && ui.small_button("Clear rough").clicked()
+                                {
+                                    n.roughness_map = None;
+                                }
+                            });
+                            if n.texture.is_none() && n.normal.is_none() && n.roughness_map.is_none()
+                            {
+                                n.tiling = 1.;
+                            }
                             ui.add(
                                 Slider::new(&mut n.tiling, 0.05..=100.)
                                     .logarithmic(true)
@@ -604,7 +631,7 @@ impl App {
                             );
                         } else if !matches!(n.kind.as_str(), "Group" | "PointLight" | "Water") {
                             ui.label(
-                                RichText::new("Drop an image to texture")
+                                RichText::new("Drop an image onto the selected paint channel")
                                     .small()
                                     .color(MUTED),
                             );

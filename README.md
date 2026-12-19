@@ -1,4 +1,4 @@
-# Nova 0.4.2  •  Windows x64
+# Nova 0.5.0  •  Windows x64
 
 Nova is a Rust 3D game engine and Windows editor. Build scenes, write gameplay in Rhai, debug scripts in the editor and export standalone games. The renderer uses wgpu and the editor uses egui.
 
@@ -8,7 +8,7 @@ Nova is a Rust 3D game engine and Windows editor. Build scenes, write gameplay i
 
 ## Where to start
 
-The 0.4 scripting milestone passed its acceptance checks. The [first 0.5 task](ROADMAP.md#first-05-task) is a test scene for normal maps and per-pixel roughness. For that work, start with [scene data](src/lib.rs), the [renderer](src/renderer.rs) and the [WGSL shader](src/scene.wgsl). The [roadmap](ROADMAP.md) covers milestones through 1.0.
+The 0.4 scripting milestone passed its acceptance checks. Nova 0.5 starts with a [material lab](ROADMAP.md#first-05-task) that compares color textures, normal maps and per-pixel roughness. Open **+ Template → Material lab**, or launch `Nova.exe --materials`. Choose **Paint → Color, Normal or Rough** in the inspector, then drop an image onto a mesh. Scenes without those extra maps still save in the older formats, so existing levels keep their look. The [roadmap](ROADMAP.md) covers milestones through 1.0.
 
 For gameplay examples, see [Switchyard's gate script](Projects/Switchyard/Scripts/Gate%20Run.rhai) and [Prism Run](Projects/Prism%20Run/README.md). Copy the sample project folders into a `Projects` directory beside the compiled editor to open them in Nova.
 
@@ -60,6 +60,7 @@ Select an object in the hierarchy and open **Script → Attach selected**. Nova 
 | Sky Relay | Change the interactive cube, target, messages or score in Script. |
 | Physics lab | Watch 18 dynamic boxes fall. Walk into the stack or add a RigidBody. |
 | Windmill Ridge | Follow the crystals over generated hills. Use **+ Add → Terrain** in a blank scene to make a new landscape. |
+| Material lab | Compare clay, painted brick, a normal map, a roughness map, and a fully mapped metal sphere under fixed lighting. |
 | Blank | Start with a floor and a spawn. Add obstacles and goals or write your own rules. |
 
 ## Controls
@@ -91,7 +92,7 @@ Select an object in the hierarchy and open **Script → Attach selected**. Nova 
 
 - **Layout.** Y points up. A unit cube centered at Y = 0.5 rests on the floor. Use the inspector for local coordinates, scale, rotation, parenting and velocity. Keep a solid surface below Spawn. The Parent menu in the inspector keeps local values, so the object may move in the world. Drag a row in the hierarchy to keep its world position.
 - **Rules.** With **Use script** off, add Pickup crystals and a Goal pad. Without a goal, collecting the last crystal wins. Without objectives you can explore freely. Pressing Play creates a separate simulation, so you can stop without moving objects in your authored level.
-- **Art.** Drop a static .glb into the scene to add geometry. Press F to frame the selection. Drop a PNG or JPG onto a mesh in the scene to texture it, or drop files in **Assets** to keep copies for reuse. Adjust color, tiling, roughness and metalness. Use **Lighting** for sun, ambient light and fog. Add PointLight nodes for up to eight local lights.
+- **Art.** Drop a static .glb into the scene to add geometry. Press F to frame the selection. Drop a PNG or JPG onto a mesh in the scene to paint the selected channel, or drop files in **Assets** to keep copies for reuse. The inspector **Paint** control chooses Color, Normal or Rough. Adjust color, tiling, roughness and metalness. Use **Lighting** for sun, ambient light and fog. Add PointLight nodes for up to eight local lights.
 - **Reuse.** Select an object or group and choose **Save as prefab**. Insert copies from **Assets**. Each instance can be edited independently.
 - **Motion.** Try **+ Add → Effects** for Sparkles, Fire, Fountain, Spinner and Bobbing. RigidBody boxes support gravity, pushing and stacking. Contact uses axis-aligned bounds, so rotated and curved shapes can collide beyond their visible surfaces. The box solver has no angular dynamics.
 - **Rendering.** The **Render** menu changes 3D resolution while keeping the interface sharp. Try **Balanced 80%** or **Fast 65%** if performance drops in a complex scene.
@@ -161,5 +162,5 @@ Build.ps1 also supports the original workspace's local Rust and MinGW tools. The
 | Content | assets.rs, import.rs, prefab.rs, templates.rs, terrain.rs, effects.rs, world.rs |
 | Play and persistence | game.rs, script.rs, behavior.rs, debug.rs, project.rs, package.rs |
 
-For an automated preview run `Nova.exe --snapshot preview.png`. Add --relay, --physics or --ridge to select a template, --play to preview gameplay, or --stats to open the F3 overlay. Use --export-demo to build the selected sample. Exported games also accept --snapshot.
+For an automated preview run `Nova.exe --snapshot preview.png`. Add --relay, --physics, --ridge or --materials to select a template, --play to preview gameplay, or --stats to open the F3 overlay. Use --export-demo to build the selected sample. Exported games also accept --snapshot.
 

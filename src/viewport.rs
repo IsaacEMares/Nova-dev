@@ -281,7 +281,18 @@ impl App {
                 let site = placement::pointer(&self.scene, &self.rt, &self.cam, r, pt, true);
                 let (hint, valid) = if item.texture() {
                     match self.scene.get(site.hit) {
-                        Ok(n) if assets::paintable(n) => (format!("Apply to {}", n.name), true),
+                        Ok(n) if assets::paintable(n) => (
+                            format!(
+                                "Apply {} to {}",
+                                match self.ws.paint {
+                                    workspace::Paint::Normal => "normal map",
+                                    workspace::Paint::Roughness => "roughness map",
+                                    workspace::Paint::Color => "texture",
+                                },
+                                n.name
+                            ),
+                            true,
+                        ),
                         _ => ("Drop on a mesh".into(), false),
                     }
                 } else {

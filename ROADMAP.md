@@ -1,6 +1,6 @@
 # Nova roadmap
 
-**0.4 scripting passed its acceptance checks in Nova 0.4.2.** The next milestone is 0.5, textures and advanced materials. The editor workflow repairs in 0.4.0 covered script layout, placement and drag-and-drop. They were tracked separately from the scripting requirements.
+**0.4 scripting passed its acceptance checks in Nova 0.4.2.** Nova 0.5 is in progress: textures and advanced materials. The editor workflow repairs in 0.4.0 covered script layout, placement and drag-and-drop. They were tracked separately from the scripting requirements.
 
 | Milestone | Scope |
 |---|---|
@@ -34,3 +34,5 @@ To repeat the Windows checks, build the release editor, then run `tests/windows/
 ## First 0.5 task
 
 Start with a material test scene. Use identical meshes under fixed lighting to compare the existing color texture, roughness and metalness controls against a material with a normal map and per-pixel roughness. Check that old scenes retain their look, shared textures survive save and reload, and the standalone export matches the editor.
+
+The Material lab template places six identical spheres: clay, painted brick, brick with a normal map, brick with a roughness map, brick with both maps, and a mapped metal sphere. Open it from **+ Template → Material lab** or `Nova.exe --materials`. Color, normal and roughness maps share the existing 24-image limit and round-trip through scene-v6. Scenes that only use albedo still write scene-v5.

@@ -90,7 +90,11 @@ fn copy_branch(
         return Err("Choose a finite position".into());
     }
     let mut meshes = Resources::new(dst.iter().filter_map(|(_, n)| n.mesh.clone()));
-    let mut textures = Resources::new(dst.iter().filter_map(|(_, n)| n.texture.clone()));
+    let mut textures = Resources::new(dst.iter().flat_map(|(_, n)| {
+        [n.texture.clone(), n.normal.clone(), n.roughness_map.clone()]
+            .into_iter()
+            .flatten()
+    }));
     let mut remap = HashMap::new();
     for (key, _) in src.world_matrices()? {
         let original = src.get(key)?;
@@ -108,6 +112,8 @@ fn copy_branch(
         }
         meshes.share(&mut n.mesh);
         textures.share(&mut n.texture);
+        textures.share(&mut n.normal);
+        textures.share(&mut n.roughness_map);
         let new = dst.insert(parent, &n.name)?;
         *dst.get_mut(new)? = n;
         remap.insert(key, new);

@@ -38,6 +38,14 @@ pub struct Workspace {
     pub guide_grid: bool,
     pub terrain: terrain::Settings,
     pub quality: usize,
+    pub paint: Paint,
+}
+#[derive(Default, Clone, Copy, PartialEq)]
+pub enum Paint {
+    #[default]
+    Color,
+    Normal,
+    Roughness,
 }
 pub fn display(p: &str) -> &str {
     if p.is_empty() {
@@ -163,9 +171,9 @@ impl App {
         }
         let modal=Modal::new("project dialog".into()).frame(Frame::window(&ctx.style()).inner_margin(20)).show(ctx,|ui|{
  ui.set_width(if d==Dialog::Open{562.}else{432.});
- ui.heading(match d{Dialog::Generate=>"Generate terrain",Dialog::Prefab=>"Save reusable object",Dialog::Ridge=>"Open Windmill Ridge?",Dialog::History=>"Scene history",Dialog::Keys=>"Movement keys",Dialog::Open=>"Projects and scenes",Dialog::NewProject=>"Create a project",Dialog::Save=>"Save scene",Dialog::Export=>"Export Windows game",Dialog::New=>"Start from a blank scene?",Dialog::Sample=>"Open Sky Relay?",Dialog::Demo=>"Open Beacon Harbor?",Dialog::Physics=>"Open the physics lab?",Dialog::Reload=>"Reload script from disk?",Dialog::Help=>"Controls",_=>"Close Nova?"});
+ ui.heading(match d{Dialog::Generate=>"Generate terrain",Dialog::Prefab=>"Save reusable object",Dialog::Ridge=>"Open Windmill Ridge?",Dialog::Materials=>"Open the material lab?",Dialog::History=>"Scene history",Dialog::Keys=>"Movement keys",Dialog::Open=>"Projects and scenes",Dialog::NewProject=>"Create a project",Dialog::Save=>"Save scene",Dialog::Export=>"Export Windows game",Dialog::New=>"Start from a blank scene?",Dialog::Sample=>"Open Sky Relay?",Dialog::Demo=>"Open Beacon Harbor?",Dialog::Physics=>"Open the physics lab?",Dialog::Reload=>"Reload script from disk?",Dialog::Help=>"Controls",_=>"Close Nova?"});
  ui.add_space(5.);
- if self.dirty&&matches!(d,Dialog::Open|Dialog::Demo|Dialog::New|Dialog::Sample|Dialog::Physics|Dialog::Ridge|Dialog::Close){
+ if self.dirty&&matches!(d,Dialog::Open|Dialog::Demo|Dialog::New|Dialog::Sample|Dialog::Physics|Dialog::Ridge|Dialog::Materials|Dialog::Close){
  ui.colored_label(GOLD,"Continuing will discard your unsaved changes.");
  }
  match d{
@@ -220,7 +228,7 @@ impl App {
  });
  ui.add_space(6.);
  ui.label(RichText::new("TEMPLATES").small().color(MUTED));
- ui.horizontal(|ui|{for (title,dlg)in [("Blank",Dialog::New),("Sky Relay",Dialog::Sample),("Physics lab",Dialog::Physics),("Windmill Ridge",Dialog::Ridge),("Beacon Harbor",Dialog::Demo)]{if ui.button(title).clicked(){self.dialog=dlg}}});
+ ui.horizontal_wrapped(|ui|{for (title,dlg)in [("Blank",Dialog::New),("Sky Relay",Dialog::Sample),("Physics lab",Dialog::Physics),("Windmill Ridge",Dialog::Ridge),("Material lab",Dialog::Materials),("Beacon Harbor",Dialog::Demo)]{if ui.button(title).clicked(){self.dialog=dlg}}});
  },
  Dialog::NewProject=>{
  ui.label("Create a separate project with its own scenes, scripts and assets. Your current scene will be saved as the first level.");
@@ -271,10 +279,11 @@ impl App {
  }
  },
  _=>{
- ui.label(match d{Dialog::Ridge=>"Explore a generated hillside and collect the crystals.",Dialog::Sample=>"A scripted game. Walk up to the orange cube, press E, then reach the gate. Open Script to change the rules.",Dialog::Physics=>"Watch 18 dynamic boxes drop onto the platform. Add a RigidBody in the hierarchy to experiment.",Dialog::New=>"Start with solid ground and a player spawn. Add objects and use Script for your own rules.",Dialog::Demo=>"Collect five crystals and return to the harbor light.",_=>"Close the editor and discard unsaved changes."});
+ ui.label(match d{Dialog::Ridge=>"Explore a generated hillside and collect the crystals.",Dialog::Materials=>"Compare clay, painted brick, normal maps and per-pixel roughness on identical spheres under fixed lighting.",Dialog::Sample=>"A scripted game. Walk up to the orange cube, press E, then reach the gate. Open Script to change the rules.",Dialog::Physics=>"Watch 18 dynamic boxes drop onto the platform. Add a RigidBody in the hierarchy to experiment.",Dialog::New=>"Start with solid ground and a player spawn. Add objects and use Script for your own rules.",Dialog::Demo=>"Collect five crystals and return to the harbor light.",_=>"Close the editor and discard unsaved changes."});
  if ui.add(accent(if d==Dialog::Close{"Discard and close"}else{"Open scene"})).clicked(){match d{
  Dialog::Close=>{self.allow_close=true;self.dirty=false;ctx.send_viewport_cmd(ViewportCommand::Close)},
  Dialog::Ridge=>self.load_document(self.ws.project.clone(),"Windmill Ridge".into(),terrain::sample(),String::new(),false,false),
+ Dialog::Materials=>self.load_document(self.ws.project.clone(),"Material lab".into(),templates::materials(),String::new(),false,false),
  Dialog::Demo=>self.load_document(self.ws.project.clone(),"Beacon Harbor".into(),world::harbor(),script::HARBOR.into(),false,false),
  Dialog::Sample|Dialog::Physics=>self.load_document(self.ws.project.clone(),if d==Dialog::Sample{"Sky Relay"}else{"Physics lab"}.into(),templates::relay(d==Dialog::Physics),script::STARTER.into(),true,false),
  _=>self.load_document(self.ws.project.clone(),"Untitled".into(),blank(),"fn on_start() { }\n\nfn update() {\n    // Your game logic runs at 60 Hz.\n}\n".into(),false,false)
@@ -343,6 +352,7 @@ impl App {
                             ("Sky Relay   /   Scripted", Dialog::Sample),
                             ("Physics lab", Dialog::Physics),
                             ("Windmill Ridge", Dialog::Ridge),
+                            ("Material lab", Dialog::Materials),
                             ("Beacon Harbor", Dialog::Demo),
                         ] {
                             if ui.button(label).clicked() {
@@ -363,7 +373,7 @@ impl App {
                         {
                             self.ws.tab = Tab::Code;
                         }
-                        ui.label(RichText::new("NOVA   0.4.2").color(MUTED).small());
+                        ui.label(RichText::new("NOVA   0.5.0").color(MUTED).small());
                     });
                 });
             });
