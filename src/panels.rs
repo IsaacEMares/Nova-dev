@@ -597,9 +597,7 @@ impl App {
                                     ("Normal", workspace::Paint::Normal),
                                     ("Rough", workspace::Paint::Roughness),
                                 ] {
-                                    if ui
-                                        .selectable_label(self.ws.paint == paint, label)
-                                        .clicked()
+                                    if ui.selectable_label(self.ws.paint == paint, label).clicked()
                                     {
                                         self.ws.paint = paint;
                                     }
@@ -620,7 +618,9 @@ impl App {
                                     n.roughness_map = None;
                                 }
                             });
-                            if n.texture.is_none() && n.normal.is_none() && n.roughness_map.is_none()
+                            if n.texture.is_none()
+                                && n.normal.is_none()
+                                && n.roughness_map.is_none()
                             {
                                 n.tiling = 1.;
                             }

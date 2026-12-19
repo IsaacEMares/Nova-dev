@@ -54,6 +54,17 @@ pub struct Renderer {
     pub adapter: String,
     pub samples: u32,
 }
+fn renormalize(mip: &mut image::RgbaImage) {
+    for pixel in mip.pixels_mut() {
+        let x = pixel[0] as f32 / 127.5 - 1.;
+        let y = pixel[1] as f32 / 127.5 - 1.;
+        let z = pixel[2] as f32 / 127.5 - 1.;
+        let len = (x * x + y * y + z * z).sqrt().max(1e-5);
+        pixel[0] = ((x / len * 0.5 + 0.5) * 255.).round() as u8;
+        pixel[1] = ((y / len * 0.5 + 0.5) * 255.).round() as u8;
+        pixel[2] = ((z / len * 0.5 + 0.5) * 255.).round() as u8;
+    }
+}
 fn buffer(d: &Device, size: u64) -> Buffer {
     d.create_buffer(&BufferDescriptor {
         label: None,
@@ -340,6 +351,9 @@ impl Renderer {
                         size / 2,
                         image::imageops::FilterType::Triangle,
                     );
+                    if batch.normal_only.get(layer).copied().unwrap_or(false) {
+                        renormalize(&mut mip);
+                    }
                 }
             }
         }

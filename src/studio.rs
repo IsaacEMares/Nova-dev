@@ -281,6 +281,14 @@ struct App {
     playtime: f32,
     queued_jump: bool,
 }
+fn lab_camera() -> Camera {
+    Camera {
+        pivot: Vec3::new(0., 1.35, 0.),
+        yaw: 0.08,
+        pitch: 0.16,
+        dist: 12.8,
+    }
+}
 fn blank() -> Scene {
     let mut s = Scene::default();
     for (kind, name, y, size, color) in [
@@ -325,7 +333,11 @@ impl App {
             rt,
             game: None,
             batch: Default::default(),
-            cam: Camera::default(),
+            cam: if name == "Material lab" {
+                lab_camera()
+            } else {
+                Camera::default()
+            },
             playcam: Camera::default(),
             player,
             selected,
@@ -619,7 +631,11 @@ impl App {
         self.name = name;
         self.open.clear();
         self.open.insert(1);
-        self.cam = Camera::default();
+        self.cam = if self.name == "Material lab" {
+            lab_camera()
+        } else {
+            Camera::default()
+        };
         self.selected = self.scene.iter().next().map(|(id, _)| id).unwrap_or(0);
         self.undo.clear();
         self.redo.clear();

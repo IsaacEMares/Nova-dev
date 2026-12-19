@@ -12,6 +12,7 @@ pub struct Batch {
     pub lights: Vec<[f32; 8]>,
     pub counts: [u32; 8],
     pub textures: Vec<std::sync::Arc<[u8]>>,
+    pub normal_only: Vec<bool>,
     shadow_only: [Vec<Instance>; 8],
     pub visible: usize,
     pub effects_count: usize,
@@ -130,14 +131,26 @@ impl Batch {
         let mut has_sky = false;
         self.lights.clear();
         self.textures.clear();
+        self.normal_only.clear();
         // Keep layer numbers independent of the current camera frustum.
         for (_, node) in s.iter() {
-            for map in [&node.texture, &node.normal, &node.roughness_map]
-                .into_iter()
-                .flatten()
-            {
-                if !self.textures.iter().any(|v| std::sync::Arc::ptr_eq(v, map)) {
-                    self.textures.push(map.clone())
+            for (map, normal) in [
+                (&node.texture, false),
+                (&node.normal, true),
+                (&node.roughness_map, false),
+            ] {
+                let Some(map) = map else { continue };
+                if let Some(i) = self
+                    .textures
+                    .iter()
+                    .position(|v| std::sync::Arc::ptr_eq(v, map))
+                {
+                    if !normal {
+                        self.normal_only[i] = false;
+                    }
+                } else {
+                    self.textures.push(map.clone());
+                    self.normal_only.push(normal);
                 }
             }
         }

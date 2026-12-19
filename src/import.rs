@@ -1,11 +1,86 @@
 //! In-memory GLB 2.0 importer. Only the default static scene is imported.
-//! Texture images are never opened. Materials use glTF's constant PBR factors.
+//! Embedded PNG and JPEG maps are resized to Nova's 256-square box projection.
 use crate::{Id, Scene};
 use glam::{Mat4, Vec3};
 use gltf::{
     accessor::{DataType, Dimensions},
     mesh::{Mode, Semantic},
 };
+use image::{imageops::FilterType, ImageReader, Limits};
+use std::{collections::HashMap, sync::Arc};
+
+fn decode_map(bytes: &[u8]) -> Result<Arc<[u8]>, String> {
+    let mut reader = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    reader.limits(limits);
+    let im = reader
+        .decode()
+        .map_err(|e| e.to_string())?
+        .resize_exact(256, 256, FilterType::Triangle)
+        .to_rgba8();
+    Ok(im.into_raw().into())
+}
+fn roughness_from_mr(bytes: &[u8]) -> Arc<[u8]> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for pixel in bytes.chunks_exact(4) {
+        out.extend_from_slice(&[pixel[1], pixel[1], pixel[1], 255]);
+    }
+    out.into()
+}
+fn embedded_image<'a>(image: gltf::Image, blob: &'a [u8]) -> Result<&'a [u8], String> {
+    match image.source() {
+        gltf::image::Source::View { view, mime_type } => {
+            if !matches!(mime_type, "image/png" | "image/jpeg") {
+                return Err("GLB images must be PNG or JPEG".into());
+            }
+            blob.get(view.offset()..view.offset() + view.length())
+                .ok_or_else(|| "Invalid GLB image bounds".into())
+        }
+        gltf::image::Source::Uri { .. } => {
+            Err("Use a single embedded buffer with no external resources".into())
+        }
+    }
+}
+fn share_map(
+    scene: &Scene,
+    cache: &mut HashMap<Vec<u8>, Arc<[u8]>>,
+    bytes: Arc<[u8]>,
+) -> Arc<[u8]> {
+    if let Some(used) = scene.iter().find_map(|(_, n)| {
+        [&n.texture, &n.normal, &n.roughness_map]
+            .into_iter()
+            .flatten()
+            .find(|map| map.as_ref() == bytes.as_ref())
+            .cloned()
+    }) {
+        return used;
+    }
+    if let Some(used) = cache.get(bytes.as_ref()) {
+        return used.clone();
+    }
+    cache.insert(bytes.to_vec(), bytes.clone());
+    bytes
+}
+fn texture_image(
+    scene: &Scene,
+    cache: &mut HashMap<Vec<u8>, Arc<[u8]>>,
+    decoded: &mut HashMap<usize, Arc<[u8]>>,
+    blob: &[u8],
+    texture: gltf::Texture,
+) -> Result<Arc<[u8]>, String> {
+    let image = texture.source();
+    if let Some(map) = decoded.get(&image.index()) {
+        return Ok(share_map(scene, cache, map.clone()));
+    }
+    let map = decode_map(embedded_image(image.clone(), blob)?)?;
+    decoded.insert(image.index(), map.clone());
+    Ok(share_map(scene, cache, map))
+}
 
 pub fn append(scene: &mut Scene, bytes: &[u8], name: &str) -> Result<Id, String> {
     if !(28..=32 * 1024 * 1024).contains(&bytes.len())
@@ -67,6 +142,8 @@ pub fn append(scene: &mut Scene, bytes: &[u8], name: &str) -> Result<Id, String>
     let mut seen = std::collections::HashSet::new();
     let mut remaining = 200_000usize;
     let mut source_budget = 1_000_000usize;
+    let mut decoded = HashMap::new();
+    let mut shared = HashMap::new();
     while let Some((node, parent)) = stack.pop() {
         if !seen.insert(node.index()) || seen.len() > 8192 {
             return Err("Invalid or oversized scene hierarchy".into());
@@ -196,23 +273,45 @@ pub fn append(scene: &mut Scene, bytes: &[u8], name: &str) -> Result<Id, String>
             if out.is_empty() {
                 return Err("Empty or degenerate mesh".into());
             }
-            let id = draft.insert(group, &format!("{label} {}", p.index() + 1))?;
-            let n = draft.get_mut(id)?;
-            n.kind = "Mesh".into();
-            n.mesh = Some(out.into());
-            n.scale = size.into();
-            n.position = center.into();
             let m = p.material().pbr_metallic_roughness();
             let [r, g, b, _] = m.base_color_factor();
-            n.color = [r, g, b].map(|x| {
+            let color = [r, g, b].map(|x| {
                 if x <= 0.0031308 {
                     12.92 * x
                 } else {
                     1.055 * x.powf(1. / 2.4) - 0.055
                 }
             });
-            n.metallic = m.metallic_factor();
-            n.roughness = m.roughness_factor();
+            let metallic = m.metallic_factor();
+            let roughness = m.roughness_factor();
+            let texture = m
+                .base_color_texture()
+                .map(|info| texture_image(&draft, &mut shared, &mut decoded, blob, info.texture()))
+                .transpose()?;
+            let normal = p
+                .material()
+                .normal_texture()
+                .map(|info| texture_image(&draft, &mut shared, &mut decoded, blob, info.texture()))
+                .transpose()?;
+            let roughness_map = m
+                .metallic_roughness_texture()
+                .map(|info| {
+                    texture_image(&draft, &mut shared, &mut decoded, blob, info.texture())
+                        .map(|packed| share_map(&draft, &mut shared, roughness_from_mr(&packed)))
+                })
+                .transpose()?;
+            let id = draft.insert(group, &format!("{label} {}", p.index() + 1))?;
+            let n = draft.get_mut(id)?;
+            n.kind = "Mesh".into();
+            n.mesh = Some(out.into());
+            n.scale = size.into();
+            n.position = center.into();
+            n.color = color;
+            n.metallic = metallic;
+            n.roughness = roughness;
+            n.texture = texture;
+            n.normal = normal;
+            n.roughness_map = roughness_map;
         }
     }
     if remaining == 200_000 {
@@ -262,6 +361,95 @@ mod tests {
         let mut scene = Scene::default();
         assert!(append(&mut scene, &triangle(7), "Bad").is_err());
         assert!(append(&mut scene, &triangle(2)[..60], "Short").is_err());
+        assert_eq!(scene, Scene::default());
+    }
+    fn png(color: [u8; 4]) -> Vec<u8> {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, 2, 2);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut writer = enc.write_header().unwrap();
+            writer.write_image_data(&color.repeat(4)).unwrap();
+        }
+        out
+    }
+    fn textured(albedo: [u8; 4], packed: [u8; 4]) -> Vec<u8> {
+        let albedo = png(albedo);
+        let packed = png(packed);
+        let mut bin = Vec::new();
+        for x in [0f32, 0., 0., 1., 0., 0., 0., 1., 0.] {
+            bin.extend(x.to_le_bytes());
+        }
+        let albedo_at = bin.len();
+        bin.extend(&albedo);
+        while bin.len() % 4 != 0 {
+            bin.push(0);
+        }
+        let packed_at = bin.len();
+        bin.extend(&packed);
+        while bin.len() % 4 != 0 {
+            bin.push(0);
+        }
+        let mut json = format!(
+            "{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\"nodes\":[{{\"mesh\":0}}],\"buffers\":[{{\"byteLength\":{}}}],\"bufferViews\":[{{\"buffer\":0,\"byteLength\":36}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{}}}],\"accessors\":[{{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\",\"min\":[0,0,0],\"max\":[1,1,0]}}],\"images\":[{{\"bufferView\":1,\"mimeType\":\"image/png\"}},{{\"bufferView\":2,\"mimeType\":\"image/png\"}}],\"textures\":[{{\"source\":0}},{{\"source\":1}}],\"materials\":[{{\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicRoughnessTexture\":{{\"index\":1}},\"metallicFactor\":0.2,\"roughnessFactor\":0.7}},\"normalTexture\":{{\"index\":0}}}}],\"meshes\":[{{\"primitives\":[{{\"attributes\":{{\"POSITION\":0}},\"material\":0}}]}}]}}",
+            bin.len(),
+            albedo_at,
+            albedo.len(),
+            packed_at,
+            packed.len()
+        )
+        .into_bytes();
+        while json.len() % 4 != 0 {
+            json.push(b' ');
+        }
+        let mut glb = Vec::from(*b"glTF");
+        for x in [
+            2u32,
+            12 + 8 + json.len() as u32 + 8 + bin.len() as u32,
+            json.len() as u32,
+        ] {
+            glb.extend(x.to_le_bytes());
+        }
+        glb.extend(b"JSON");
+        glb.extend(&json);
+        glb.extend((bin.len() as u32).to_le_bytes());
+        glb.extend(b"BIN\0");
+        glb.extend(bin);
+        glb
+    }
+    #[test]
+    fn glb_imports_embedded_maps() {
+        let mut scene = Scene::default();
+        let group = append(
+            &mut scene,
+            &textured([200, 40, 20, 255], [10, 180, 30, 255]),
+            "Painted",
+        )
+        .unwrap();
+        let n = scene.get(group + 1).unwrap();
+        let albedo = n.texture.as_ref().unwrap();
+        assert_eq!(albedo.len(), 256 * 256 * 4);
+        assert_eq!(&albedo[..4], &[200, 40, 20, 255]);
+        assert!(n.normal.is_some());
+        let rough = n.roughness_map.as_ref().unwrap();
+        assert_eq!(&rough[..4], &[180, 180, 180, 255]);
+        assert!((n.roughness - 0.7).abs() < 1e-5);
+        assert!((n.metallic - 0.2).abs() < 1e-5);
+        let saved = scene.try_encode().unwrap();
+        assert!(saved.starts_with("scene-v6 "));
+        assert_eq!(Scene::decode(&saved).unwrap(), scene);
+    }
+    #[test]
+    fn broken_glb_image_leaves_scene_alone() {
+        let mut scene = Scene::default();
+        let mut glb = textured([1, 2, 3, 255], [4, 5, 6, 255]);
+        let png = glb
+            .windows(8)
+            .position(|w| w == [137, 80, 78, 71, 13, 10, 26, 10])
+            .unwrap();
+        glb[png..png + 8].fill(0);
+        assert!(append(&mut scene, &glb, "Broken").is_err());
         assert_eq!(scene, Scene::default());
     }
 }

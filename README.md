@@ -8,7 +8,7 @@ Nova is a Rust 3D game engine and Windows editor. Build scenes, write gameplay i
 
 ## Where to start
 
-The 0.4 scripting milestone passed its acceptance checks. Nova 0.5 starts with a [material lab](ROADMAP.md#first-05-task) that compares color textures, normal maps and per-pixel roughness. Open **+ Template → Material lab**, or launch `Nova.exe --materials`. Choose **Paint → Color, Normal or Rough** in the inspector, then drop an image onto a mesh. Scenes without those extra maps still save in the older formats, so existing levels keep their look. The [roadmap](ROADMAP.md) covers milestones through 1.0.
+The 0.4 scripting milestone passed its acceptance checks. Nova 0.5 starts with a [material lab](ROADMAP.md#first-05-task) that compares color textures, normal maps and per-pixel roughness. Open **+ Template → Material lab**, or launch `Nova.exe --materials`. Choose **Paint → Color, Normal or Rough** in the inspector, then drop an image onto a mesh. Built-in Color paints apply the matching normal and roughness maps together. Imported GLB files keep embedded PNG or JPEG base-color, normal and roughness maps. Scenes without those extra maps still save in the older formats, so existing levels keep their look. The [roadmap](ROADMAP.md) covers milestones through 1.0.
 
 For gameplay examples, see [Switchyard's gate script](Projects/Switchyard/Scripts/Gate%20Run.rhai) and [Prism Run](Projects/Prism%20Run/README.md). Copy the sample project folders into a `Projects` directory beside the compiled editor to open them in Nova.
 
@@ -141,7 +141,7 @@ The installed editor stores files under `%LOCALAPPDATA%\Programs\Nova`. The port
 
 ## Import and export limits
 
-- GLB import supports uncompressed static triangles, normals and constant material factors. Source textures, skinning and animation are unsupported. Use embedded data up to 32 MiB, 4 MiB of JSON and 200,000 expanded vertices.
+- GLB import supports uncompressed static triangles, normals, constant material factors, and embedded PNG or JPEG base-color, normal and metallic-roughness maps. Maps use the same 256 × 256 box projection as painted textures. Skinning and animation are unsupported. Use embedded data up to 32 MiB, 4 MiB of JSON and 200,000 expanded vertices.
 - PNG and JPEG files can be up to 16 MiB. Nova resizes maps to 256 × 256, uses box projection and supports up to 24 distinct images per scene.
 - Scenes have a 32 MiB size limit and a 250,000-node limit. Scripts can be up to 256 KiB. These limits do not predict how quickly a scene will run.
 

@@ -284,10 +284,11 @@ impl App {
                         Ok(n) if assets::paintable(n) => (
                             format!(
                                 "Apply {} to {}",
-                                match self.ws.paint {
-                                    workspace::Paint::Normal => "normal map",
-                                    workspace::Paint::Roughness => "roughness map",
-                                    workspace::Paint::Color => "texture",
+                                match (self.ws.paint, matches!(&*item, assets::Asset::BuiltIn(_))) {
+                                    (workspace::Paint::Normal, _) => "normal map",
+                                    (workspace::Paint::Roughness, _) => "roughness map",
+                                    (workspace::Paint::Color, true) => "material",
+                                    (workspace::Paint::Color, false) => "texture",
                                 },
                                 n.name
                             ),

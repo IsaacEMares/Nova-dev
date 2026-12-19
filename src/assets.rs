@@ -1,5 +1,5 @@
 use super::*;
-use ::image::{imageops::FilterType, ImageReader, Limits};
+use image::{imageops::FilterType, ImageReader, Limits};
 use std::{collections::HashMap, path::Path, sync::Arc};
 #[derive(Default)]
 pub struct Browser {
@@ -57,11 +57,7 @@ pub fn paintable(n: &Node) -> bool {
     ) && !effects::KINDS.contains(&n.kind.as_str())
 }
 impl App {
-    fn paint_texture(&mut self, id: Id, mut bytes: Arc<[u8]>) -> Result<(), String> {
-        let n = self.scene.get(id).map_err(|_| "Select a mesh first")?;
-        if !paintable(n) {
-            return Err("Select a mesh before applying the texture".into());
-        }
+    fn share_map(&self, mut bytes: Arc<[u8]>) -> Arc<[u8]> {
         if let Some(used) = self.scene.iter().find_map(|(_, n)| {
             [&n.texture, &n.normal, &n.roughness_map]
                 .into_iter()
@@ -71,6 +67,14 @@ impl App {
         }) {
             bytes = used
         }
+        bytes
+    }
+    fn maps_fit(
+        &self,
+        id: Id,
+        replace: &[workspace::Paint],
+        extra: &[&Arc<[u8]>],
+    ) -> Result<(), String> {
         let mut unique = HashSet::new();
         for (node_id, n) in self.scene.iter() {
             let maps = [
@@ -79,7 +83,7 @@ impl App {
                 (workspace::Paint::Roughness, n.roughness_map.as_ref()),
             ];
             for (channel, map) in maps {
-                if node_id == id && channel == self.ws.paint {
+                if node_id == id && replace.contains(&channel) {
                     continue;
                 }
                 if let Some(map) = map {
@@ -87,10 +91,22 @@ impl App {
                 }
             }
         }
-        unique.insert(bytes.as_ptr());
-        if unique.len() > 24 {
-            return Err("Clear a map first. Each level supports up to 24 different images.".into());
+        for map in extra {
+            unique.insert(map.as_ptr());
         }
+        if unique.len() > 24 {
+            Err("Clear a map first. Each level supports up to 24 different images.".into())
+        } else {
+            Ok(())
+        }
+    }
+    fn paint_texture(&mut self, id: Id, bytes: Arc<[u8]>) -> Result<(), String> {
+        let n = self.scene.get(id).map_err(|_| "Select a mesh first")?;
+        if !paintable(n) {
+            return Err("Select a mesh before applying the texture".into());
+        }
+        let bytes = self.share_map(bytes);
+        self.maps_fit(id, &[self.ws.paint], &[&bytes])?;
         self.record();
         let n = self.scene.get_mut(id)?;
         match self.ws.paint {
@@ -111,6 +127,41 @@ impl App {
         self.select(id);
         Ok(())
     }
+    fn paint_builtin(&mut self, id: Id, style: usize) -> Result<(), String> {
+        let n = self.scene.get(id).map_err(|_| "Select a mesh first")?;
+        if !paintable(n) {
+            return Err("Select a mesh before applying the texture".into());
+        }
+        if self.ws.paint != workspace::Paint::Color {
+            let bytes = match self.ws.paint {
+                workspace::Paint::Normal => templates::normal_map(style),
+                _ => templates::roughness_map(style),
+            };
+            return self.paint_texture(id, bytes);
+        }
+        let (albedo, normals, rough) = templates::material(style);
+        let albedo = self.share_map(albedo);
+        let normals = self.share_map(normals);
+        let rough = self.share_map(rough);
+        self.maps_fit(
+            id,
+            &[
+                workspace::Paint::Color,
+                workspace::Paint::Normal,
+                workspace::Paint::Roughness,
+            ],
+            &[&albedo, &normals, &rough],
+        )?;
+        self.record();
+        let n = self.scene.get_mut(id)?;
+        n.texture = Some(albedo);
+        n.normal = Some(normals);
+        n.roughness_map = Some(rough);
+        n.color = [1.; 3];
+        self.status = format!("Material applied to {}", n.name);
+        self.select(id);
+        Ok(())
+    }
     pub fn apply_asset(
         &mut self,
         item: &Asset,
@@ -118,7 +169,7 @@ impl App {
     ) -> Result<(), String> {
         let target = site.map_or(self.selected, |p| p.hit);
         match item {
-            Asset::BuiltIn(i) => self.paint_texture(target, templates::surface(*i)),
+            Asset::BuiltIn(i) => self.paint_builtin(target, *i),
             Asset::File(file) => {
                 let path = project::asset_path(&self.ws.project, file)?;
                 if model(&path) {
@@ -170,7 +221,7 @@ impl App {
                 if ui.button("Folder").clicked(){self.reveal(&self.ws.project.clone());}
                 if ui.button("+ Save prefab").clicked(){self.dialog=Dialog::Prefab;}
             });
-            ui.colored_label(MUTED,"Drag onto the scene or click to use. Drop GLB, PNG or JPG files here to import.");
+            ui.colored_label(MUTED,"Drag onto the scene or click to use. Built-in Color paints apply matching normal and roughness maps. Drop GLB, PNG or JPG files here to import.");
             let b=&mut self.ws.browser;
             let files=b.files.get_or_insert_with(||project::assets(&self.ws.project));
             let prefabs=b.prefabs.get_or_insert_with(||prefab::list(&self.ws.project));

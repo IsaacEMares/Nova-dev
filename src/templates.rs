@@ -96,8 +96,8 @@ pub fn normal_map(style: usize) -> Arc<[u8]> {
             let r = height(style, (x + 1) % 256, y);
             let d = height(style, x, y.wrapping_sub(1) % 256);
             let u = height(style, x, (y + 1) % 256);
-            let nx = (l - r) * 2.4;
-            let ny = (d - u) * 2.4;
+            let nx = (l - r) * 6.2;
+            let ny = (d - u) * 6.2;
             let nz = 1.0;
             let len = (nx * nx + ny * ny + nz * nz).sqrt();
             pixels.push(((nx / len * 0.5 + 0.5) * 255.).round() as u8);
@@ -113,12 +113,19 @@ pub fn roughness_map(style: usize) -> Arc<[u8]> {
     for y in 0..256u32 {
         for x in 0..256u32 {
             let h = height(style, x, y);
-            let rough = (0.28 + (1.0 - h) * 0.7).clamp(0.1, 1.0);
+            let rough = if h < 0.3 {
+                0.96
+            } else {
+                (0.18 + (1.0 - h) * 0.35).clamp(0.12, 0.55)
+            };
             let v = (rough * 255.).round() as u8;
             pixels.extend_from_slice(&[v, v, v, 255]);
         }
     }
     pixels.into()
+}
+pub fn material(style: usize) -> (Arc<[u8]>, Arc<[u8]>, Arc<[u8]>) {
+    (surface(style), normal_map(style), roughness_map(style))
 }
 fn object(s: &mut Scene, parent: Id, name: &str, k: &str, p: V, size: V, col: u32) -> Id {
     let id = s.insert(parent, name).unwrap();
@@ -433,12 +440,20 @@ pub fn relay(physics: bool) -> Scene {
 }
 pub fn materials() -> Scene {
     let mut s = Scene::default();
-    let root = object(&mut s, 0, "Material lab", "Group", [0.; 3], [1.; 3], 0xfff1cc);
+    let root = object(
+        &mut s,
+        0,
+        "Material lab",
+        "Group",
+        [0.; 3],
+        [1.; 3],
+        0xfff1cc,
+    );
     let env = s.insert(0, "Environment").unwrap();
     {
         let n = s.get_mut(env).unwrap();
         n.kind = "Environment".into();
-        n.rotation = [48., -35., 0.];
+        n.rotation = [28., -52., 0.];
         n.color = [1., 0.93, 0.82];
         n.scale = [1.15, 0.85, 70.];
         n.solid = false;
@@ -467,7 +482,15 @@ pub fn materials() -> Scene {
     ];
     for (i, (name, paint, nmap, rmap, roughness, metal)) in samples.into_iter().enumerate() {
         let x = -7.0 + i as f32 * 2.8;
-        let id = object(&mut s, root, name, "Sphere", [x, 1.45, 0.], [2.4; 3], 0xffffff);
+        let id = object(
+            &mut s,
+            root,
+            name,
+            "Sphere",
+            [x, 1.45, 0.],
+            [2.4; 3],
+            0xffffff,
+        );
         let n = s.get_mut(id).unwrap();
         n.roughness = roughness;
         n.metallic = metal;
@@ -557,5 +580,16 @@ mod tests {
         ));
         let clay = loaded.iter().find(|(_, n)| n.name == "Clay").unwrap().1;
         assert!(clay.texture.is_none() && clay.normal.is_none() && clay.roughness_map.is_none());
+    }
+    #[test]
+    fn built_in_maps_are_not_flat() {
+        let (albedo, normals, rough) = material(2);
+        assert_eq!(albedo.len(), 256 * 256 * 4);
+        assert!(normals
+            .chunks_exact(4)
+            .any(|p| p[0] < 96 || p[0] > 160 || p[1] < 96 || p[1] > 160));
+        let mortar = rough[0];
+        let brick = rough[(16 * 256 + 16) * 4];
+        assert!(mortar > brick + 40);
     }
 }
